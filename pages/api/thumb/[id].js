@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto"
 
 /**
- * Issue a non-cacheable redirect after hop1, with a unique signed URL for the image hop.
- * Accepts ids 1-70 and forwards the bounded hop2 delay in milliseconds.
+ * Issue a redirect after hop1, with a unique signed URL for the image hop.
+ * Accepts ids 1-70 and forwards the image format and bounded hop2 delay.
  * @param {import("next").NextApiRequest} request
  * @param {import("next").NextApiResponse} response
  */
@@ -16,6 +16,8 @@ export default async function handler(request, response) {
   const hop2 = Number(request.query.hop2)
   const nextDelay = request.query.hop2 === undefined || !Number.isFinite(hop2) ? 500 : Math.min(30000, Math.max(0, hop2))
   await new Promise((resolve) => setTimeout(resolve, hop1))
-  response.setHeader("Location", `/api/image/${id}?sig=${randomUUID()}&hop2=${nextDelay}`)
+  const img = request.query.img === "svg" ? "svg" : "jpeg"
+  response.setHeader("Location", `/api/image/${id}?sig=${randomUUID()}&hop2=${nextDelay}&img=${img}`)
+  if (request.query.cc === "max60") response.setHeader("Cache-Control", "private, max-age=60")
   return response.status(302).end()
 }

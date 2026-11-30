@@ -13,7 +13,7 @@ function delayValue(value, fallback) {
 
 /** Build the same thumbnail URL for rendered images and next-page preloads. */
 function thumbnailUrl(id, settings) {
-  return `/api/thumb/${id}?hop1=${settings.hop1}&hop2=${settings.hop2}`
+  return `/api/thumb/${id}?hop1=${settings.hop1}&hop2=${settings.hop2}&cc=${settings.cc}&img=${settings.img}&run=${settings.run}`
 }
 
 /** Return the rows for a one-based page number. */
@@ -36,6 +36,7 @@ export default function Home() {
   const measurements = useRef([])
   const active = useRef(null)
   const observer = useRef(null)
+  const preloadImages = useRef([])
   const nextId = useRef(0)
   const logGeneration = useRef(0)
 
@@ -46,6 +47,11 @@ export default function Home() {
       mode: MODES.includes(requestedMode) ? requestedMode : "baseline",
       hop1: delayValue(params.get("hop1"), 1500),
       hop2: delayValue(params.get("hop2"), 500),
+      cc: params.get("cc") === "max60" ? "max60" : "nostore",
+      lazy: params.get("lazy") !== "0",
+      cleanup: params.get("cleanup") !== "0",
+      img: params.get("img") === "svg" ? "svg" : "jpeg",
+      run: window.crypto.randomUUID(),
     })
     setRows(Array.from({ length: 70 }, (_, index) => ({
       id: index + 1,
@@ -85,7 +91,13 @@ export default function Home() {
       image.src = thumbnailUrl(row.id, settings)
       return image
     })
-    return () => images.forEach((image) => { image.src = "" })
+    preloadImages.current = images
+    return () => {
+      if (settings.cleanup) {
+        images.forEach((image) => { image.src = "" })
+        if (preloadImages.current === images) preloadImages.current = []
+      }
+    }
   }, [page, rows, settings])
 
   /** Finish a transition and allow resource timing entries to arrive before logging it. */
@@ -99,7 +111,8 @@ export default function Home() {
       measurements.current = measurements.current.filter((item) => item !== measurement)
       if (measurement.generation !== logGeneration.current) return
       setLog((previous) => [{
-        id: measurement.id, mode: measurement.mode, from: measurement.from, to: measurement.to,
+        id: measurement.id, mode: measurement.mode, cc: measurement.cc, lazy: measurement.lazy,
+        cleanup: measurement.cleanup, img: measurement.img, run: measurement.run, from: measurement.from, to: measurement.to,
         duration: Math.round(measurement.end - measurement.start),
         thumb: measurement.thumb, image: measurement.image, interrupted,
       }, ...previous])
@@ -128,6 +141,7 @@ export default function Home() {
     finishMeasurement(active.current, true)
     const measurement = {
       id: nextId.current++, generation: logGeneration.current, mode: settings.mode, from: page, to: nextPage,
+      cc: settings.cc, lazy: settings.lazy, cleanup: settings.cleanup, img: settings.img, run: settings.run,
       start: performance.now(), end: Infinity, thumb: 0, image: 0,
       pending: new Set(rowsForPage(rows, nextPage).map((row) => row.id)), finished: false,
     }
@@ -178,6 +192,7 @@ export default function Home() {
               <div className="inline-flex rounded-md border border-[#d6ddd6] bg-white p-1" role="group" aria-label="Loading mode">
                 {MODES.map((mode) => <button key={mode} type="button" onClick={() => changeMode(mode)} aria-pressed={settings.mode === mode} className={`rounded px-4 py-2 text-sm font-medium capitalize transition-colors ${settings.mode === mode ? "bg-[#243c30] text-white" : "text-[#66736a] hover:bg-[#f1f4f1]"}`}>{mode}</button>)}
               </div>
+              <span className="font-mono text-xs text-[#68746c]">cc={settings.cc} lazy={Number(settings.lazy)} cleanup={Number(settings.cleanup)} img={settings.img} run={settings.run}</span>
             </div>
             {settings.mode === "activity" && <label className="flex cursor-pointer items-center gap-2 text-sm text-[#536158]"><input type="checkbox" checked={keepVisited} onChange={(event) => setKeepVisited(event.target.checked)} className="h-4 w-4 accent-[#315d42]" /> Keep visited pages</label>}
           </section>
@@ -191,7 +206,7 @@ export default function Home() {
               <table className="w-full min-w-127.5 table-fixed text-left">
                 <thead className="border-b border-[#e8ece8] bg-[#fafbfa] text-[11px] font-semibold uppercase text-[#8a948c]"><tr><th className="w-[42%] px-6 py-3">Label</th><th className="px-4 py-3">Time</th><th className="w-56 px-4 py-3">Thumbnail</th></tr></thead>
                 {renderedPages.map((renderedPage) => {
-                  const body = <tbody key={renderedPage} data-page={renderedPage} className="divide-y divide-[#edf0ed]">{rowsForPage(rows, renderedPage).map((row) => <tr key={row.id} className="text-sm"><td className="px-6 py-3 font-medium"><span className="mr-3 font-mono text-xs text-[#a2aba3]">{String(row.id).padStart(2, "0")}</span>{row.label}</td><td className="px-4 py-3 font-mono text-xs text-[#7b877d]">{row.time}</td><td className="px-4 py-3"><div className="aspect-video w-45 overflow-hidden rounded-sm bg-[#e1e5e1]"><img data-id={row.id} src={thumbnailUrl(row.id, settings)} alt={row.label} loading={renderedPage === page ? "lazy" : "eager"} onLoad={() => markLoaded(row.id, renderedPage)} onError={() => markLoaded(row.id, renderedPage)} className="h-full w-full object-cover" /></div></td></tr>)}</tbody>
+                  const body = <tbody key={renderedPage} data-page={renderedPage} className="divide-y divide-[#edf0ed]">{rowsForPage(rows, renderedPage).map((row) => <tr key={row.id} className="text-sm"><td className="px-6 py-3 font-medium"><span className="mr-3 font-mono text-xs text-[#a2aba3]">{String(row.id).padStart(2, "0")}</span>{row.label}</td><td className="px-4 py-3 font-mono text-xs text-[#7b877d]">{row.time}</td><td className="px-4 py-3"><div className="aspect-video w-45 overflow-hidden rounded-sm bg-[#e1e5e1]"><img data-id={row.id} src={thumbnailUrl(row.id, settings)} alt={row.label} loading={renderedPage === page && settings.lazy ? "lazy" : "eager"} onLoad={() => markLoaded(row.id, renderedPage)} onError={() => markLoaded(row.id, renderedPage)} className="h-full w-full object-cover" /></div></td></tr>)}</tbody>
                   return settings.mode === "activity" ? <Activity key={renderedPage} mode={renderedPage === page ? "visible" : "hidden"}>{body}</Activity> : body
                 })}
               </table>
@@ -206,7 +221,7 @@ export default function Home() {
           <section className="mt-9" aria-label="Measurement log">
             <div className="flex items-end justify-between gap-4 border-b border-[#d9dfd9] pb-4"><div><div className="mb-1 text-xs font-bold uppercase text-[#829087]">Results</div><h2 className="font-serif text-2xl font-semibold">Measurement log</h2></div><button type="button" onClick={clearLog} className="rounded border border-[#d6ddd6] bg-white px-3 py-2 text-xs font-medium text-[#526258] hover:bg-[#f1f4f1]">Clear log</button></div>
             <p className="mt-3 text-xs leading-5 text-[#7b867e]">Requests are observed resource entries started during each transition. Image redirects are inferred from resource timing; entries still in flight may not be counted.</p>
-            <div className="mt-4 overflow-x-auto"><table className="w-full min-w-140 text-left text-sm"><thead className="text-[11px] font-semibold uppercase text-[#929c94]"><tr><th className="py-3">Mode</th><th>Transition</th><th>All images</th><th>Thumb requests</th><th>Image requests</th></tr></thead><tbody className="divide-y divide-[#e2e7e2]">{log.map((entry) => <tr key={entry.id} className="text-[#536158]"><td className="py-3 capitalize">{entry.mode}</td><td className="font-mono text-xs">{entry.from} &rarr; {entry.to}</td><td className="font-mono text-xs">{entry.interrupted ? "Interrupted" : `${entry.duration} ms`}</td><td className="font-mono text-xs">{entry.thumb}</td><td className="font-mono text-xs">{entry.image}</td></tr>)}</tbody></table>{log.length === 0 && <p className="border-t border-[#e2e7e2] py-8 text-center text-sm text-[#a0a9a1]">No page changes recorded yet.</p>}</div>
+            <div className="mt-4 overflow-x-auto"><table className="w-full min-w-140 text-left text-sm"><thead className="text-[11px] font-semibold uppercase text-[#929c94]"><tr><th className="py-3">Mode</th><th>Settings</th><th>Transition</th><th>All images</th><th>Thumb requests</th><th>Image requests</th></tr></thead><tbody className="divide-y divide-[#e2e7e2]">{log.map((entry) => <tr key={entry.id} className="text-[#536158]"><td className="py-3 capitalize">{entry.mode}</td><td className="font-mono text-xs">cc={entry.cc} lazy={Number(entry.lazy)} cleanup={Number(entry.cleanup)} img={entry.img} run={entry.run}</td><td className="font-mono text-xs">{entry.from} &rarr; {entry.to}</td><td className="font-mono text-xs">{entry.interrupted ? "Interrupted" : `${entry.duration} ms`}</td><td className="font-mono text-xs">{entry.thumb}</td><td className="font-mono text-xs">{entry.image}</td></tr>)}</tbody></table>{log.length === 0 && <p className="border-t border-[#e2e7e2] py-8 text-center text-sm text-[#a0a9a1]">No page changes recorded yet.</p>}</div>
           </section>
         </>}
       </div>

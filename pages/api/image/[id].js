@@ -12,7 +12,7 @@ const PHOTOS = [
 ]
 
 /**
- * Fetch an Unsplash JPEG after hop2 and return it with a private one-hour cache policy.
+ * Return an Unsplash JPEG or generated SVG after hop2 with a private one-hour cache policy.
  * Invalid ids and upstream failures return an error instead of a cacheable image.
  * @param {import("next").NextApiRequest} request
  * @param {import("next").NextApiResponse} response
@@ -25,6 +25,11 @@ export default async function handler(request, response) {
   const delay = Number(request.query.hop2)
   const hop2 = request.query.hop2 === undefined || !Number.isFinite(delay) ? 500 : Math.min(30000, Math.max(0, delay))
   await new Promise((resolve) => setTimeout(resolve, hop2))
+  if (request.query.img === "svg") {
+    response.setHeader("Content-Type", "image/svg+xml")
+    response.setHeader("Cache-Control", "private, max-age=3600")
+    return response.status(200).send(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect width="320" height="180" fill="#d9e5db"/><text x="160" y="98" text-anchor="middle" font-family="sans-serif" font-size="24" fill="#315d42">Image ${id}</text></svg>`)
+  }
   try {
     const photo = PHOTOS[(id - 1) % PHOTOS.length]
     const image = await fetch(`https://images.unsplash.com/${photo}?w=320&h=180&fit=crop`, { cache: "no-store" })
